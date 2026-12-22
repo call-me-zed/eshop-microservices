@@ -1,0 +1,15 @@
+version: "3.4"
+
+services:
+  catalogdb:
+    image: postgres:17
+
+  catalog.api:
+    image: ${DOCKER_REGISTRY-}catalog.api
+    build:
+      context: .
+      dockerfile: Services/Catalog/Catalog.API/Dockerfile
+
+volumes:
+  postgres_catalog:
+    driver: local
