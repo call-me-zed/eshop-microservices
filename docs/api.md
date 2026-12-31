@@ -2,16 +2,28 @@
 
 ## Base URLs
 
-| Service     | Docker Compose                                   | `dotnet run` (local)                          |
-|-------------|--------------------------------------------------|-----------------------------------------------|
-| Catalog API | `http://localhost:6000`, `https://localhost:6060` | `http://localhost:5000`, `https://localhost:5050` |
-| Basket API  | not containerized yet                            | `http://localhost:5001`, `https://localhost:5051` |
+Clients should call the services through the **API gateway**, which strips the service prefix and forwards the rest of the path:
+
+| Gateway path                | Forwards to   |
+|-----------------------------|---------------|
+| `/catalog-service/{**path}` | Catalog API `/{path}` |
+| `/basket-service/{**path}`  | Basket API `/{path}`  |
+
+So `GET /catalog-service/products` on the gateway is `GET /products` on Catalog.
+
+| Service       | Docker Compose                                    | `dotnet run` (local)                              |
+|---------------|---------------------------------------------------|---------------------------------------------------|
+| API gateway   | `http://localhost:6004`, `https://localhost:6064` | `http://localhost:5004`, `https://localhost:5054` |
+| Catalog API   | `http://localhost:6000`, `https://localhost:6060` | `http://localhost:5000`, `https://localhost:5050` |
+| Basket API    | `http://localhost:6001`, `https://localhost:6061` | `http://localhost:5001`, `https://localhost:5051` |
+| Discount gRPC | `localhost:6002` (h2c), `localhost:6062` (TLS)    | `localhost:5002` (h2c), `localhost:5052` (TLS)    |
 
 The examples below use shell variables so you can switch environments easily:
 
 ```bash
-CATALOG=http://localhost:6000
-BASKET=http://localhost:5001
+GATEWAY=http://localhost:6004
+CATALOG=$GATEWAY/catalog-service   # or http://localhost:6000 to bypass the gateway
+BASKET=$GATEWAY/basket-service     # or http://localhost:6001
 ```
 
 ## Error format
@@ -227,6 +239,8 @@ A basket (shopping cart) is identified by `username`.
 
 Posting again for the same `username` replaces the whole basket.
 
+Before saving, Basket calls **Discount.Grpc** (`GetDiscount`) for each item and subtracts the coupon `amount` from its `price` (never below 0). With the seed data, `IPhone X` drops by 150 and `Samsung 10` by 100. If the discount service is unreachable, the basket is still stored at full price and a warning is logged.
+
 ```bash
 curl -X POST $BASKET/basket \
   -H "Content-Type: application/json" \
@@ -298,4 +312,28 @@ Response `200 OK` (returned even if the basket did not exist):
 
 ```json
 { "isSuccess": true }
+```
+
+---
+
+## Discount gRPC
+
+Internal service, called by Basket. It is not routed through the gateway. The contract is in [`src/Services/Discount/Discount.Grpc/Protos/discount.proto`](../src/Services/Discount/Discount.Grpc/Protos/discount.proto); coupons are stored in SQLite and keyed by product name.
+
+| RPC              | Request                     | Response                 | Errors |
+|------------------|-----------------------------|--------------------------|--------|
+| `GetDiscount`    | `{ productName }`           | `CouponModel` (`amount` 0 when no coupon exists) | — |
+| `CreateDiscount` | `{ coupon: CouponModel }`   | `CouponModel`            | `ALREADY_EXISTS`, `INVALID_ARGUMENT` |
+| `UpdateDiscount` | `{ coupon: CouponModel }`   | `CouponModel`            | `NOT_FOUND`, `INVALID_ARGUMENT` |
+| `DeleteDiscount` | `{ productName }`           | `{ success }`            | `NOT_FOUND` |
+
+`CouponModel` is `{ id, productName, description, amount }`.
+
+In Development the service exposes gRPC reflection, so you can call it with [grpcurl](https://github.com/fullstorydev/grpcurl):
+
+```bash
+grpcurl -plaintext localhost:6002 list
+grpcurl -plaintext -d '{"productName":"IPhone X"}' localhost:6002 discount.DiscountProtoService/GetDiscount
+grpcurl -plaintext -d '{"coupon":{"productName":"Huawei Plus","description":"Huawei Discount","amount":50}}' \
+  localhost:6002 discount.DiscountProtoService/CreateDiscount
 ```

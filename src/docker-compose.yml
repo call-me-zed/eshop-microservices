@@ -10,6 +10,9 @@ services:
   distributedcache:
     image: redis:8.10
 
+  seq:
+    image: datalust/seq:2025.2
+
   catalog.api:
     image: ${DOCKER_REGISTRY-}catalog.api
     build:
@@ -22,8 +25,24 @@ services:
       context: .
       dockerfile: Services/Basket/Basket.API/Dockerfile
 
+  discount.grpc:
+    image: ${DOCKER_REGISTRY-}discount.grpc
+    build:
+      context: .
+      dockerfile: Services/Discount/Discount.Grpc/Dockerfile
+
+  yarpapigateway:
+    image: ${DOCKER_REGISTRY-}yarpapigateway
+    build:
+      context: .
+      dockerfile: ApiGateways/YarpApiGateway/Dockerfile
+
 volumes:
   postgres_catalog:
     driver: local
   postgres_basket:
+    driver: local
+  discount_data:
+    driver: local
+  seq_data:
     driver: local

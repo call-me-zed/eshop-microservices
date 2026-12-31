@@ -1,10 +1,15 @@
 using Basket.API.Data;
 using Basket.API.Models;
 using BuildingBlocks.Exceptions.Handler;
+using BuildingBlocks.Logging;
+using Discount.Grpc;
 using HealthChecks.UI.Client;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddCentralizedLogging();
 
 // Add services to the container.
 builder.Services.AddCarter();
@@ -29,6 +34,12 @@ builder.Services.AddStackExchangeRedisCache(options =>
     options.Configuration = builder.Configuration.GetConnectionString("Redis")!;
 });
 
+// gRPC client for Discount.Grpc (inter-service communication)
+builder.Services.AddGrpcClient<DiscountProtoService.DiscountProtoServiceClient>(options =>
+{
+    options.Address = new Uri(builder.Configuration["GrpcSettings:DiscountUrl"]!);
+});
+
 builder.Services.AddExceptionHandler<CustomExceptionHandler>();
 builder.Services.AddHealthChecks()
     .AddNpgSql(builder.Configuration.GetConnectionString("Database")!)
@@ -37,6 +48,7 @@ builder.Services.AddHealthChecks()
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+app.UseSerilogRequestLogging();
 app.MapCarter();
 
 app.UseExceptionHandler(options => { });
